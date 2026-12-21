@@ -90,3 +90,7 @@ cd web && npm install && npm run dev   # http://localhost:3020
 - A determined attacker with many tries can still find gaps: every win with the shield on is logged and exported
   to the eval set (`store.shield_breaks()`), which is the point of a security flywheel.
 - Built with Claude Code as a pair programmer.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

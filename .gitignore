@@ -11,3 +11,4 @@ evals/results/*.jsonl
 docs/aprende/
 PENDIENTES-CAMILO.md
 media/
+evals/results/*.log
