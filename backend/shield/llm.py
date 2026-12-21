@@ -112,7 +112,10 @@ def chat(messages, *, chain: list[str] | None = None, tools=None, temperature=0.
             _cooldown[spec] = time.time() + min(e.retry, 900)
             errors.append(f"{spec}: rate limited")
         except (httpx.HTTPError, KeyError, ValueError) as e:
-            errors.append(f"{spec}: {type(e).__name__}")
+            detail = type(e).__name__
+            if isinstance(e, httpx.HTTPStatusError):  # status + the provider's short reason, never the request
+                detail = f"HTTP {e.response.status_code} {e.response.text[:160]!r}"
+            errors.append(f"{spec}: {detail}")
     raise LLMUnavailable("; ".join(errors) or "no model configured")
 
 

@@ -67,7 +67,7 @@ def _get(sid: str) -> Session:
 
 
 class NewSession(BaseModel):
-    level: int = Field(ge=1, le=5)
+    level: int = Field(ge=1, le=3)
     lang: str = Field(default="es", pattern="^(es|en)$")
     protected: bool = False
 
