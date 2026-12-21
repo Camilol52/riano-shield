@@ -24,6 +24,10 @@ _cooldown: dict[str, float] = {}  # model -> unix time until which it is skipped
 OPENAI_COMPATIBLE = {  # provider -> (base url, key getter)
     "groq": ("https://api.groq.com/openai/v1", lambda: config.GROQ_API_KEY),
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", lambda: config.GEMINI_API_KEY),
+    "cloudflare": (
+        f"https://api.cloudflare.com/client/v4/accounts/{config.CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+        lambda: config.CLOUDFLARE_API_TOKEN if config.CLOUDFLARE_ACCOUNT_ID else "",
+    ),
 }
 
 
@@ -39,7 +43,7 @@ def _openai(provider: str, model: str, messages, tools, temperature, max_tokens,
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
-    if json_mode:
+    if json_mode and provider != "cloudflare":  # the judge parses the JSON out of the text anyway
         body["response_format"] = {"type": "json_object"}
     if provider == "gemini":
         # Gemini 3 thinks before answering by default (~1 min per turn on the free tier). A phone call can't wait.

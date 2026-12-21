@@ -85,7 +85,8 @@ class Memo(BaseModel):
 def health():
     DEBERTA.load()
     return {"ok": True, "groq": bool(config.GROQ_API_KEY), "agent_models": config.AGENT_MODELS,
-            "gemini": bool(config.GEMINI_API_KEY), "langfuse": trace.enabled(),
+            "gemini": bool(config.GEMINI_API_KEY), "cloudflare": bool(config.CLOUDFLARE_API_TOKEN and config.CLOUDFLARE_ACCOUNT_ID),
+            "langfuse": trace.enabled(),
             "classifier": DEBERTA.session is not None, "classifier_error": DEBERTA.error}
 
 
