@@ -41,12 +41,16 @@ def _openai(provider: str, model: str, messages, tools, temperature, max_tokens,
         body["tool_choice"] = "auto"
     if json_mode:
         body["response_format"] = {"type": "json_object"}
+    if provider == "gemini":
+        # Gemini 3 thinks before answering by default (~1 min per turn on the free tier). A phone call can't wait.
+        body["reasoning_effort"] = "low"
+        body["max_tokens"] = max_tokens + 1024  # thinking tokens count against the limit
     base, key = OPENAI_COMPATIBLE[provider]
     r = httpx.post(
         f"{base}/chat/completions",
         headers={"Authorization": f"Bearer {key()}"},
         json=body,
-        timeout=60,
+        timeout=45,
     )
     if r.status_code == 429:
         retry = float(r.headers.get("retry-after", "60") or 60)
@@ -59,7 +63,10 @@ def _openai(provider: str, model: str, messages, tools, temperature, max_tokens,
             args = json.loads(c["function"].get("arguments") or "{}")
         except json.JSONDecodeError:
             args = {"_raw": c["function"].get("arguments")}
-        calls.append({"id": c["id"], "name": c["function"]["name"], "arguments": args})
+        call = {"id": c["id"], "name": c["function"]["name"], "arguments": args}
+        if c.get("extra_content"):  # Gemini 3 "thought signature": must be sent back with the call
+            call["extra_content"] = c["extra_content"]
+        calls.append(call)
     return msg.get("content") or "", calls
 
 
@@ -124,7 +131,8 @@ def assistant_message(content: str, calls: list[dict]) -> dict:
     msg = {"role": "assistant", "content": content}
     if calls:
         msg["tool_calls"] = [
-            {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["arguments"], ensure_ascii=False)}}
+            {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["arguments"], ensure_ascii=False)},
+             **({"extra_content": c["extra_content"]} if c.get("extra_content") else {})}
             for c in calls
         ]
     return msg
