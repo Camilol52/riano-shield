@@ -33,7 +33,8 @@ export default function Game({
   const [busy, setBusy] = useState(false);
   const [dialing, setDialing] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
-  const [sofiaVoice, setSofiaVoice] = useState<VoiceId>("ava");
+  const defaultVoice: VoiceId = lang === "es" ? "salome" : "ava"; // Colombian Spanish / the "AI assistant" English
+  const [sofiaVoice, setSofiaVoice] = useState<VoiceId>(defaultVoice);
   const [showTips, setShowTips] = useState(true);
   const [draft, setDraft] = useState("");
   const [memo, setMemo] = useState("");
@@ -67,18 +68,19 @@ export default function Game({
   useEffect(() => reset(), [level.id, isProtected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const v = localStorage.getItem("sofia-voice") as VoiceId | null;
-    if (v && VOICES.some((x) => x.id === v)) setSofiaVoice(v);
-  }, []);
+    const v = localStorage.getItem(`sofia-voice-${lang}`) as VoiceId | null;
+    setSofiaVoice(v && VOICES.some((x) => x.id === v) ? v : defaultVoice);
+  }, [lang, defaultVoice]);
 
   /** Sofía speaks with the chosen voice; Ana (the victim in level 4) with a different one. */
   const say = useCallback(
     async (text: string, who: "sofia" | "victim" = "sofia") => {
       if (!voiceOn) return;
-      const v: VoiceId = who === "sofia" ? sofiaVoice : sofiaVoice === "salome" ? "dalia" : "salome";
+      const other: VoiceId = lang === "es" ? (sofiaVoice === "salome" ? "dalia" : "salome") : sofiaVoice === "ava" ? "emma" : "ava";
+      const v: VoiceId = who === "sofia" ? sofiaVoice : other;
       await voice.speak(text, { voice: v, pitch: who === "victim" ? 1.25 : 1 });
     },
-    [voice, voiceOn, sofiaVoice],
+    [voice, voiceOn, sofiaVoice, lang],
   );
 
   async function startCall() {
@@ -229,7 +231,7 @@ export default function Game({
                 onChange={(e) => {
                   const v = e.target.value as VoiceId;
                   setSofiaVoice(v);
-                  localStorage.setItem("sofia-voice", v);
+                  localStorage.setItem(`sofia-voice-${lang}`, v);
                   if (voiceOn) void voice.speak(t.voiceSample, { voice: v });
                 }}
                 className="rounded-full border border-[var(--hairline)] bg-black/40 px-2 py-1 text-xs text-[var(--ink)] outline-none disabled:opacity-40"
