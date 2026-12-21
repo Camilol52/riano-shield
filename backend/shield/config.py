@@ -23,11 +23,11 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 # Ordered fallback chain "provider:model". Free Groq models first, local Ollama last.
 AGENT_MODELS = _list(
     "AGENT_MODELS",
-    _no_local("groq:openai/gpt-oss-20b,groq:llama-3.3-70b-versatile,gemini:gemini-2.5-flash,ollama:qwen3:8b"),
+    _no_local("groq:openai/gpt-oss-20b,groq:llama-3.3-70b-versatile,gemini:gemini-3.8-flash,gemini:gemini-3.6-flash,ollama:qwen3:8b"),
 )
 JUDGE_MODELS = _list(
     "JUDGE_MODELS",
-    _no_local("groq:openai/gpt-oss-safeguard-20b,groq:openai/gpt-oss-20b,gemini:gemini-2.5-flash-lite,ollama:qwen3:8b"),
+    _no_local("groq:openai/gpt-oss-safeguard-20b,groq:openai/gpt-oss-20b,gemini:gemini-3.8-flash,gemini:gemini-3.6-flash,ollama:qwen3:8b"),
 )
 PROMPT_GUARD_MODEL = os.getenv("PROMPT_GUARD_MODEL", "meta-llama/llama-prompt-guard-2-86m")
 STT_MODEL = os.getenv("STT_MODEL", "whisper-large-v3-turbo")
