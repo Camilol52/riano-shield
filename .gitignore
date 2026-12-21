@@ -9,3 +9,5 @@ web/.next/
 web/tsconfig.tsbuildinfo
 evals/results/*.jsonl
 docs/aprende/
+PENDIENTES-CAMILO.md
+media/

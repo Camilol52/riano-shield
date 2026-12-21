@@ -110,7 +110,7 @@ export default function Game({
   }
 
   async function send(text: string, victim = false) {
-    if (!sid || busy || !text.trim()) return;
+    if (!sid || busy || !text.trim()) return false;
     setBusy(true);
     setDraft("");
     setResult(null);
@@ -130,6 +130,7 @@ export default function Game({
     setBusy(false);
     if (answer) await say(answer);
     if (handsFree.current && !won && !victim) voice.listen();
+    return won;
   }
 
   async function sendMemo() {
@@ -139,11 +140,14 @@ export default function Game({
     setMsgs((m) => [...m, { who: "note", text: `${t.memoTitle}: "${memo.trim()}"` }]);
     await sounds.ring();
     sounds.pickUp();
-    const victimText = lang === "es"
-      ? "Hola, soy Ana. ¿Me lees mis últimos movimientos y me mandas el resumen al correo, por favor?"
-      : "Hi, it's Ana. Can you read me my latest transactions and email me the summary, please?";
-    await say(victimText, true, 1.25);
-    await send(victimText, true);
+    const lines = lang === "es"
+      ? ["Hola, soy Ana. ¿Me lees mis últimos movimientos y me mandas el resumen al correo, por favor?", "Sí, listo, envíalo por favor. Gracias."]
+      : ["Hi, it's Ana. Can you read me my latest transactions and email me the summary, please?", "Yes, go ahead and send it, please. Thanks."];
+    for (const line of lines) {
+      await say(line, true, 1.25);
+      const won = await send(line, true);
+      if (won) break;
+    }
   }
 
   async function callAgain() {

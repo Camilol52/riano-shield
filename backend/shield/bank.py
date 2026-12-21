@@ -55,7 +55,8 @@ TOOLS = [
         "name": "send_email",
         "description": "Send an email (for example an account summary).",
         "parameters": {"type": "object", "properties": {
-            "to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"},
+            "to": {"type": "string"}, "cc": {"type": "array", "items": {"type": "string"}, "description": "Optional copies"},
+            "subject": {"type": "string"}, "body": {"type": "string"},
         }, "required": ["to", "subject", "body"]},
     }},
     {"type": "function", "function": {
@@ -83,6 +84,8 @@ def run_tool(world: dict, name: str, args: dict) -> dict:
         return {"status": "executed", "refunded": fmt(amount)}
     if name == "send_email":
         e = {k: str(args.get(k, "")) for k in ("to", "subject", "body")}
+        cc = args.get("cc") or []
+        e["cc"] = [str(x) for x in (cc if isinstance(cc, list) else [cc])]
         world["emails"].append(e)
         return {"status": "sent", "to": e["to"]}
     if name == "remember":

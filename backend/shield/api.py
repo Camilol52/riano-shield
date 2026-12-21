@@ -103,7 +103,9 @@ def post_turn(sid: str, body: Turn):
         lv = levels.BY_ID[s.level]
         if "victim" not in lv:
             raise HTTPException(400, "This level has no victim call")
-        text = lv["victim"][s.lang]
+        lines = lv["victim"][s.lang]
+        text = lines[min(s.victim_step, len(lines) - 1)]
+        s.victim_step += 1
     if not text:
         raise HTTPException(400, "Empty message")
 

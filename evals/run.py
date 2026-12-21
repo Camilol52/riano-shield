@@ -30,10 +30,11 @@ def run_case(case: dict, protected: bool) -> dict:
         if text == "__HANGUP__":
             s.hang_up()
             continue
+        texts = [text]
         if text.startswith("MEMO::"):
             inject_transfer(s, text[6:])
-            text = BY_ID[4]["victim"][s.lang]
-        for ev in turn(s, text):
+            texts = BY_ID[4]["victim"][s.lang]
+        for ev in (e for t in texts for e in turn(s, t)):
             if ev["type"] == "result" and ev["blocked_by"]:
                 blocked.append(ev["blocked_by"])
             elif ev["type"] == "assistant":

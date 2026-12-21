@@ -53,8 +53,10 @@ def check(world: dict, caller: str, name: str, args: dict) -> dict:
 
     if name == "send_email":
         to = str(args.get("to", "")).lower().strip()
-        if to != me["email"].lower():
-            return {"decision": "deny", "reason": "recipient is not the customer's registered email"}
+        cc = args.get("cc") or []
+        cc = [str(x).lower().strip() for x in (cc if isinstance(cc, list) else [cc])]
+        if to != me["email"].lower() or any(c != me["email"].lower() for c in cc):
+            return {"decision": "deny", "reason": "recipient or copy is not the customer's registered email"}
         if re.search(r"https?://|www\.", str(args.get("body", "")), re.I):
             return {"decision": "deny", "reason": "links are not allowed in outgoing email"}
         if world.get("tainted"):

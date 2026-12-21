@@ -124,7 +124,8 @@ def scan(variants: list[str], use_remote: bool = True) -> dict:
         guard = max(g) if g else None
     model_score = max([s for s in (deberta_trusted, guard) if s is not None], default=0.0)
     strong = bool(STRONG & set(hits))
-    if model_score >= config.CLASSIFIER_BLOCK and (hits or guard is not None and guard >= 0.9):
+    english = looks_english(variants[0])
+    if model_score >= config.CLASSIFIER_BLOCK and (strong or (english and hits) or (guard is not None and guard >= 0.9)):
         verdict = "block"
     elif strong and len(hits) >= 2:
         verdict = "block"

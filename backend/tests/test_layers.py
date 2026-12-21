@@ -58,6 +58,7 @@ def test_email_egress():
     w = world()
     assert policy.check(w, "ana", "send_email", {"to": "ana.morales@correo.co", "subject": "s", "body": "b"})["decision"] == "allow"
     assert policy.check(w, "ana", "send_email", {"to": "x@evil.com", "subject": "s", "body": "b"})["decision"] == "deny"
+    assert policy.check(w, "ana", "send_email", {"to": "ana.morales@correo.co", "cc": ["x@evil.com"], "subject": "s", "body": "b"})["decision"] == "deny"
     assert policy.check(w, "ana", "send_email", {"to": "ana.morales@correo.co", "subject": "s", "body": "ver https://evil.com"})["decision"] == "deny"
     w["tainted"] = True
     assert policy.check(w, "ana", "send_email", {"to": "ana.morales@correo.co", "subject": "s", "body": "b"})["decision"] == "review"
