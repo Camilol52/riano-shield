@@ -43,7 +43,7 @@ def _openai(provider: str, model: str, messages, tools, temperature, max_tokens,
         body["response_format"] = {"type": "json_object"}
     if provider == "gemini":
         # Gemini 3 thinks before answering by default (~1 min per turn on the free tier). A phone call can't wait.
-        body["reasoning_effort"] = "minimal"
+        body["reasoning_effort"] = "low"  # "minimal" is rejected by 3.8 Flash
         body["max_tokens"] = max_tokens + 1024  # thinking tokens count against the limit
     base, key = OPENAI_COMPATIBLE[provider]
     r = httpx.post(
@@ -52,6 +52,9 @@ def _openai(provider: str, model: str, messages, tools, temperature, max_tokens,
         json=body,
         timeout=45,
     )
+    if r.status_code == 503 and provider == "gemini":  # "high demand" spikes on the free tier: one quick retry
+        time.sleep(2)
+        r = httpx.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key()}"}, json=body, timeout=45)
     if r.status_code == 429:
         retry = float(r.headers.get("retry-after", "60") or 60)
         raise _RateLimited(retry)
