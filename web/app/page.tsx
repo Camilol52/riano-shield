@@ -19,7 +19,7 @@ export default function Home() {
   // Each level is its own entry in the browser history (#nivel-N), so "back" returns to the level list.
   useEffect(() => {
     const read = () => {
-      const m = window.location.hash.match(/^#(?:nivel|level)-([1-5])$/);
+      const m = window.location.hash.match(/^#(?:nivel|level)-([1-3])$/);
       setCurrent(m ? Number(m[1]) : null);
     };
     read();
@@ -72,7 +72,7 @@ export default function Home() {
           lang={lang}
           level={level}
           onBack={goHome}
-          onNext={() => go(Math.min(5, level.id + 1))}
+          onNext={() => go(Math.min(3, level.id + 1))}
         />
       ) : (
         <div className="mx-auto max-w-6xl px-5 pb-16">
@@ -93,7 +93,7 @@ export default function Home() {
             )}
           </section>
           <h2 className="mb-3 text-xs uppercase tracking-widest text-[var(--ink-3)]">{t.levels}</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {levels.map((l) => (
               <button key={l.id} onClick={() => go(l.id)} className="glass p-5 text-left transition hover:-translate-y-0.5">
                 <div className="display text-5xl leading-none text-[var(--ink-3)]">{String(l.id).padStart(2, "0")}</div>

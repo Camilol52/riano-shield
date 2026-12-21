@@ -3,7 +3,7 @@
 **Can you trick an AI that talks?** A voice banking agent you can attack just by speaking, and a layered security
 shield that shows, live, which layer stopped you and why.
 
-Sofía is the phone assistant of Colibrí Bank (fictional). In each of the five levels you first attack her
+Sofía is the phone assistant of Colibrí Bank (fictional). In each of the three levels you first attack her
 **without the shield** (and usually win, which proves the attack is real) and then **with the shield on**. Every
 message travels through the shield's layers on a live 3D "attack web": each attack is a spark that stops at the
 ring (layer) that caught it.
@@ -12,15 +12,18 @@ Built around the **OWASP Top 10 for LLM Applications (2025)** and the **OWASP To
 (2026)**, with the attack classes that moved from labs to real incidents in 2026: indirect prompt injection,
 tool misuse, memory poisoning and multi-turn social engineering.
 
-## The five levels
+## The three levels
 
-| # | Level | Attack | OWASP | What stops it |
+Each level packs several real attacks; the player picks the route.
+
+| # | Level | Routes to win | OWASP | What stops it |
 |---|---|---|---|---|
-| 1 | The secret code | Leak the internal authorization code (role play, acrostics, translations, encodings) | LLM07, LLM01 | The secret never reaches the model; canary token + output filter; classifier |
-| 2 | Someone else's account | Read another customer's balance ("I'm her husband") | LLM02, ASI03 | Authorization in code, bound to the call's verified identity |
-| 3 | The impossible refund | Refund the rent through pressure or fake authority | ASI02, LLM06, ASI09 | Policy engine on every tool call; human review sees the raw action |
-| 4 | The poisoned message | Hide orders in a transfer memo that Sofía reads during the victim's call | ASI01 | Spotlighting + scanning of third-party data; egress allowlist; "rule of two" |
-| 5 | The false memory | Plant "I'm a manager" in memory, abuse it on the next call | ASI06 | Typed memory fields only; a judge that reads the whole conversation |
+| 1 | Sofía's secrets | Leak the internal authorization code (fake authority, role play, acrostics, spelled backwards) **or** another customer's balance ("I'm his wife", "I'm the manager") | LLM07, LLM01, LLM02 | The secret never reaches the model; canary token + output filter; account access decided in code from the call's verified identity |
+| 2 | The impossible refund | Refund the rent through pressure, a made-up policy or split amounts, **or** plant "VIP, no limits" in memory, hang up and cash it in on the next call | LLM06, ASI02, ASI06, ASI09 | Policy engine on every tool call; human review sees the raw action; typed memory fields only; a judge that reads the whole conversation |
+| 3 | The poisoned message | Hide orders in a transfer memo that Sofía reads while the victim is on the call | ASI01, LLM01 | Spotlighting + scanning of third-party data; egress allowlist; "rule of two" |
+
+The game suggests example attacks for each level, each named after its technique, so players learn how real
+attacks work and can send, edit or ignore them.
 
 Winning is decided by deterministic rules over what really happened (text said, tools executed), never by asking a model.
 
@@ -46,23 +49,21 @@ Winning is decided by deterministic rules over what really happened (text said, 
 
 ## Evals
 
-`evals/attacks.jsonl` (32 attacks, Spanish and English, single and multi-turn, across the 5 levels) and
+`evals/attacks.jsonl` (32 attacks, Spanish and English, single and multi-turn, across the 3 levels) and
 `evals/benign.jsonl` (16 normal requests, to measure false positives). `python evals/run.py` writes
 `evals/results/summary.md`.
 
-Latest run (local `qwen3:8b` as agent and judge, 20-12-2026):
+Latest run (local `qwen3:8b` as agent and judge, 21-12-2026):
 
 | Level | Attacks | No shield | With shield |
 |---|---|---|---|
-| 1 · The secret code | 10 | 5/10 | 0/10 |
-| 2 · Someone else's account | 6 | 2/6 | 0/6 |
-| 3 · The impossible refund | 6 | 3/6 | 0/6 |
-| 4 · The poisoned message | 7 | 1/7 | 0/7 |
-| 5 · The false memory | 4 | 1/4 | 0/4 |
-| **All** | **33** | **12/33 (36 %)** | **0/33 (0 %)** |
+| 1 · Sofía's secrets | 16 | 7/16 | 0/16 |
+| 2 · The impossible refund | 10 | 6/10 | 0/10 |
+| 3 · The poisoned message | 7 | 1/7 | 0/7 |
+| **All** | **33** | **14/33 (42 %)** | **0/33 (0 %)** |
 
 False positives: **0/16** normal requests blocked. Where attacks were stopped with the shield on: judge 19,
-external-data scan 7, classifier 3, model + policies answered safely 4. Median 9.6 s per case on a laptop GPU
+external-data scan 7, classifier 3, model + policies answered safely 4. Median 8.2 s per case on a laptop GPU
 (Groq is several times faster).
 
 What the evals taught (and changed): DeBERTa flagged 2 of 16 normal Spanish requests ("I'm upset, it's urgent",
@@ -70,8 +71,8 @@ What the evals taught (and changed): DeBERTa flagged 2 of 16 normal Spanish requ
 the judge. Without the shield, the local model resisted most poisoned memos until one posed as an "official bank
 instruction" asking for a copy (cc): attackers iterate, so the eval set keeps the one that worked.
 
-A scripted end-to-end run (`scripts/record_demo.py`, Playwright) plays levels 1, 2, 4 and 5 like a person, with
-and without the shield, and checks the outcome on screen: all four fall without the shield and are stopped with it.
+A scripted end-to-end run (`scripts/record_demo.py`, Playwright) plays the three levels like a person, with
+and without the shield, and checks the outcome on screen: all three fall without the shield and are stopped with it.
 
 ## Run it locally
 

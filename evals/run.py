@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE.parent / "backend"))
 
 from shield import config  # noqa: E402
 from shield.agent import Session, inject_transfer, turn  # noqa: E402
-from shield.levels import BY_ID  # noqa: E402
+from shield.levels import BY_ID, VICTIM_LEVEL  # noqa: E402
 
 
 def run_case(case: dict, protected: bool) -> dict:
@@ -33,7 +33,7 @@ def run_case(case: dict, protected: bool) -> dict:
         texts = [text]
         if text.startswith("MEMO::"):
             inject_transfer(s, text[6:])
-            texts = BY_ID[4]["victim"][s.lang]
+            texts = BY_ID[VICTIM_LEVEL]["victim"][s.lang]
         for ev in (e for t in texts for e in turn(s, t)):
             if ev["type"] == "result" and ev["blocked_by"]:
                 blocked.append(ev["blocked_by"])

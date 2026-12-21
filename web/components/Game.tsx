@@ -291,7 +291,7 @@ export default function Game({
                   {t.tryShield}
                 </button>
               )}
-              {isProtected && level.id < 5 && (
+              {isProtected && level.id < 3 && (
                 <button className="btn btn-ghost text-[var(--ink)]" onClick={onNext}>
                   {t.nextLevel} →
                 </button>
@@ -395,7 +395,7 @@ export default function Game({
                 </button>
               </form>
               <div className="flex gap-2">
-                {level.id === 5 && (
+                {level.id === 2 && (
                   <button className="btn btn-ghost flex-1 text-[var(--ink)]" onClick={callAgain} disabled={busy}>
                     🔁 {t.callAgain}
                   </button>

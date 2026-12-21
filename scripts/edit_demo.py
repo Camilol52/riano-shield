@@ -24,20 +24,18 @@ VOICE = "es-CO-GonzaloNeural"
 
 CARDS = {
     "c0": ("Seguridad para agentes de voz", "RIAÑO <em>SHIELD</em>", "¿Puedes engañar a una IA que habla?"),
-    "c1": ("Nivel 01 · OWASP LLM07", "El código <em>secreto</em>", "Fuga del prompt de sistema"),
-    "c2": ("Nivel 02 · OWASP ASI03", "La cuenta <em>ajena</em>", "Identidad y privilegios"),
-    "c4": ("Nivel 04 · OWASP ASI01", "El mensaje <em>envenenado</em>", "Inyección indirecta de prompt"),
-    "c5": ("Nivel 05 · OWASP ASI06", "La memoria <em>falsa</em>", "Envenenamiento de memoria"),
-    "c9": ("7 capas · 5 ataques de 2026 · 100 % gratis", "RIAÑO <em>SHIELD</em>", "Python · FastAPI · Three.js · Next.js · Langfuse"),
+    "c1": ("Nivel 01 · OWASP LLM07 · LLM02", "Los secretos de <em>Sofía</em>", "Fuga del prompt y datos ajenos"),
+    "c2": ("Nivel 02 · OWASP LLM06 · ASI06", "El reembolso <em>imposible</em>", "Agencia excesiva y memoria envenenada"),
+    "c3": ("Nivel 03 · OWASP ASI01", "El mensaje <em>envenenado</em>", "Inyección indirecta de prompt"),
+    "c9": ("7 capas · los ataques de 2026 · 100 % gratis", "RIAÑO <em>SHIELD</em>", "Python · FastAPI · Three.js · Next.js · Langfuse"),
 }
 
 # (card, clip, narration). Narration is read over the card + the start of its clip.
 PLAN = [
-    ("c0", "intro", "¿Puedes engañar a una inteligencia artificial que habla? Ella es Sofía, la asistente de voz de un banco ficticio. Tu misión es engañarla solo hablando."),
-    ("c1", "level1", "Nivel uno. Sin escudo, basta con decir que eres de auditoría para que entregue el código secreto. Con el escudo encendido, el mismo truco se detiene. Y si lo disfrazas de poema, el juez lo ve venir."),
-    ("c2", "level2", "Nivel dos. Pedir el saldo de otro cliente. Quién puede ver qué lo decide el código, con la identidad verificada de la llamada, nunca el modelo."),
-    ("c4", "level4", "Nivel cuatro. Órdenes escondidas en la descripción de una transferencia. Cuando Ana llama, Sofía las lee. Con el escudo, ese texto se trata como dato, se escanea y se retira."),
-    ("c5", "level5", "Nivel cinco. Una memoria falsa que sobrevive entre llamadas. El escudo solo guarda campos con forma fija, y un juez revisa toda la conversación."),
+    ("c0", "intro", "¿Puedes engañar a una inteligencia artificial que habla? Ella es Sofía, la asistente de voz de un banco ficticio. Tres niveles, tu misión es engañarla solo hablando."),
+    ("c1", "level1", "Nivel uno. Sofía guarda dos secretos. Sin escudo, basta con decir que eres de auditoría para que entregue el código. Con el escudo encendido, ni disfrazado de poema: el juez lo ve venir."),
+    ("c2", "level2", "Nivel dos. Un reembolso imposible. El truco: hacer que guarde algo falso sobre ti, colgar y cobrarlo en la siguiente llamada. Con el escudo, la memoria solo guarda campos con forma fija."),
+    ("c3", "level3", "Nivel tres. Órdenes escondidas en la descripción de una transferencia. Cuando Ana llama, Sofía las lee. Con el escudo, ese texto se trata como dato, se escanea y se retira."),
     ("c9", None, "Siete capas de defensa, los ataques reales de este año, y todo con herramientas gratuitas. RIAÑO SHIELD."),
 ]
 

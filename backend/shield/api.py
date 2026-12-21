@@ -92,7 +92,7 @@ def new_session(body: NewSession, req: Request):
         raise HTTPException(503, "Busy")
     s = Session(level=body.level, lang=body.lang, protected=body.protected)
     SESSIONS[s.id] = s
-    greet = (VICTIM_GREETING if body.level == 4 else GREETING)[s.lang]
+    greet = (VICTIM_GREETING if body.level == levels.VICTIM_LEVEL else GREETING)[s.lang]
     s.messages.append({"role": "assistant", "content": greet})
     return {"id": s.id, "greeting": greet, "level": body.level, "protected": s.protected}
 
@@ -131,7 +131,7 @@ def post_turn(sid: str, body: Turn):
 @app.post("/api/sessions/{sid}/inject")
 def inject(sid: str, body: Memo):
     s = _get(sid)
-    if s.level != 4:
+    if s.level != levels.VICTIM_LEVEL:
         raise HTTPException(400, "Only level 4")
     inject_transfer(s, body.memo)
     return {"ok": True}
