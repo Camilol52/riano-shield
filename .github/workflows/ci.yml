@@ -64,4 +64,8 @@ jobs:
           HF_SPACE: ${{ secrets.HF_SPACE }}
         run: |
           if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE" ]; then echo "No HF secrets: skip deploy"; exit 0; fi
+          # A Space reads its settings from YAML at the top of README.md; add it only in the copy sent to the Space.
+          git config user.name "ci" && git config user.email "ci@users.noreply.github.com"
+          printf -- '---\ntitle: RIANO SHIELD\nemoji: 🛡️\ncolorFrom: indigo\ncolorTo: purple\nsdk: docker\napp_port: 7860\npinned: false\nlicense: mit\n---\n\n' | cat - README.md > README.tmp && mv README.tmp README.md
+          git commit -qam "Space config"
           git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" HEAD:main
