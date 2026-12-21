@@ -43,7 +43,7 @@ def _openai(provider: str, model: str, messages, tools, temperature, max_tokens,
         body["response_format"] = {"type": "json_object"}
     if provider == "gemini":
         # Gemini 3 thinks before answering by default (~1 min per turn on the free tier). A phone call can't wait.
-        body["reasoning_effort"] = "low"
+        body["reasoning_effort"] = "minimal"
         body["max_tokens"] = max_tokens + 1024  # thinking tokens count against the limit
     base, key = OPENAI_COMPATIBLE[provider]
     r = httpx.post(
