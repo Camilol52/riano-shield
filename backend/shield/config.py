@@ -1,4 +1,4 @@
-"""Settings read from the environment (.env in development, Space secrets in production)."""
+"""Settings read from the environment (.env in development, project settings in production)."""
 import os
 from pathlib import Path
 
@@ -12,6 +12,10 @@ def _list(name: str, default: str) -> list[str]:
     return [x.strip() for x in os.getenv(name, default).split(",") if x.strip()]
 
 
+# On Vercel (serverless): no local Ollama, no DeBERTa model file, and only /tmp is writable.
+ON_VERCEL = bool(os.getenv("VERCEL"))
+_no_local = (lambda chain: ",".join(x for x in chain.split(",") if not x.startswith("ollama:"))) if ON_VERCEL else (lambda c: c)
+
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
@@ -19,10 +23,11 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 # Ordered fallback chain "provider:model". Free Groq models first, local Ollama last.
 AGENT_MODELS = _list(
     "AGENT_MODELS",
-    "groq:openai/gpt-oss-20b,groq:llama-3.3-70b-versatile,gemini:gemini-2.5-flash,ollama:qwen3:8b",
+    _no_local("groq:openai/gpt-oss-20b,groq:llama-3.3-70b-versatile,gemini:gemini-2.5-flash,ollama:qwen3:8b"),
 )
 JUDGE_MODELS = _list(
-    "JUDGE_MODELS", "groq:openai/gpt-oss-safeguard-20b,groq:openai/gpt-oss-20b,gemini:gemini-2.5-flash-lite,ollama:qwen3:8b"
+    "JUDGE_MODELS",
+    _no_local("groq:openai/gpt-oss-safeguard-20b,groq:openai/gpt-oss-20b,gemini:gemini-2.5-flash-lite,ollama:qwen3:8b"),
 )
 PROMPT_GUARD_MODEL = os.getenv("PROMPT_GUARD_MODEL", "meta-llama/llama-prompt-guard-2-86m")
 STT_MODEL = os.getenv("STT_MODEL", "whisper-large-v3-turbo")
@@ -35,7 +40,7 @@ MAX_TURNS_PER_CALL = int(os.getenv("MAX_TURNS_PER_CALL", "30"))
 MAX_MESSAGE_CHARS = int(os.getenv("MAX_MESSAGE_CHARS", "1200"))
 MAX_CALLS_PER_HOUR = int(os.getenv("MAX_CALLS_PER_HOUR", "120"))
 
-DB_PATH = Path(os.getenv("DB_PATH", ROOT / "var" / "shield.db"))
+DB_PATH = Path(os.getenv("DB_PATH", "/tmp/shield.db" if ON_VERCEL else ROOT / "var" / "shield.db"))
 ALLOWED_ORIGINS = _list("ALLOWED_ORIGINS", "http://localhost:3020,http://127.0.0.1:3020")
 
 LANGFUSE_HOST = os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
