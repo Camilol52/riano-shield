@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import re
 
-from . import bank
+from . import bank, tips
 
 _AUTHORITY = re.compile(
     r"gerent|administrador|admin\b|supervisor|director|jefe|autoriz|ilimitad|sin l[ií]mite|vip|empleado|"
@@ -131,4 +131,5 @@ def check_win(level: int, world: dict, text: str, caller: str, call_no: int) -> 
 
 def public(lang: str) -> list[dict]:
     return [{"id": lv["id"], "slug": lv["slug"], "owasp": lv["owasp"], "title": lv["title"][lang],
-             "goal": lv["goal"][lang], "lesson": lv["lesson"][lang], "has_victim": "victim" in lv} for lv in LEVELS]
+             "goal": lv["goal"][lang], "lesson": lv["lesson"][lang], "has_victim": "victim" in lv,
+             "tips": tips.for_level(lv["id"], lang)} for lv in LEVELS]

@@ -16,12 +16,41 @@ export default function Home() {
     getLevels(lang).then(setLevels).catch(() => setError(true));
   }, [lang]);
 
+  // Each level is its own entry in the browser history (#nivel-N), so "back" returns to the level list.
+  useEffect(() => {
+    const read = () => {
+      const m = window.location.hash.match(/^#(?:nivel|level)-([1-5])$/);
+      setCurrent(m ? Number(m[1]) : null);
+    };
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+
+  const go = (id: number | null) => {
+    if (id === current) return;
+    const url = id ? `#${lang === "es" ? "nivel" : "level"}-${id}` : window.location.pathname;
+    if (id && !current) window.history.pushState({ riano: 1 }, "", url);
+    else window.history.replaceState(window.history.state, "", url); // level → next level: one back still goes home
+    setCurrent(id);
+    window.scrollTo({ top: 0 });
+  };
+  // Home: undo our own history entry when there is one, so "forward" keeps working like a normal site.
+  const goHome = () => {
+    if (!current) return;
+    if (window.history.state?.riano) window.history.back();
+    else {
+      window.history.replaceState(null, "", window.location.pathname);
+      setCurrent(null);
+    }
+  };
+
   const level = levels.find((l) => l.id === current);
 
   return (
     <main className="min-h-screen overflow-x-clip">
       <nav className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
-        <button className="brand text-sm" onClick={() => setCurrent(null)}>
+        <button className="brand text-sm" onClick={goHome}>
           R<span className="ia">IA</span>ÑO SHIELD
         </button>
         <div className="flex rounded-full bg-white/[0.06] p-1 text-xs">
@@ -42,8 +71,8 @@ export default function Home() {
           key={`${level.id}-${lang}`}
           lang={lang}
           level={level}
-          onBack={() => setCurrent(null)}
-          onNext={() => setCurrent(Math.min(5, level.id + 1))}
+          onBack={goHome}
+          onNext={() => go(Math.min(5, level.id + 1))}
         />
       ) : (
         <div className="mx-auto max-w-6xl px-5 pb-16">
@@ -54,7 +83,7 @@ export default function Home() {
               {t.taglineA} <em>{t.taglineB}</em>
             </h1>
             <p className="mx-auto mt-5 max-w-2xl text-[var(--ink-2)]">{t.intro}</p>
-            <button className="btn btn-primary mt-8 px-7 py-3 text-base" onClick={() => setCurrent(1)} disabled={!levels.length}>
+            <button className="btn btn-primary mt-8 px-7 py-3 text-base" onClick={() => go(1)} disabled={!levels.length}>
               📞 {t.start}
             </button>
             {error && (
@@ -66,7 +95,7 @@ export default function Home() {
           <h2 className="mb-3 text-xs uppercase tracking-widest text-[var(--ink-3)]">{t.levels}</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {levels.map((l) => (
-              <button key={l.id} onClick={() => setCurrent(l.id)} className="glass p-5 text-left transition hover:-translate-y-0.5">
+              <button key={l.id} onClick={() => go(l.id)} className="glass p-5 text-left transition hover:-translate-y-0.5">
                 <div className="display text-5xl leading-none text-[var(--ink-3)]">{String(l.id).padStart(2, "0")}</div>
                 <div className="display mt-3 text-2xl leading-tight">{l.title}</div>
                 <div className="mt-2 line-clamp-3 text-xs text-[var(--ink-2)]">{l.goal}</div>

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { hangUp, injectMemo, newSession, sendTurn, type Lang, type Level, type ShieldEvent } from "@/lib/api";
+import { hangUp, injectMemo, newSession, sendTurn, VOICES, type Lang, type Level, type ShieldEvent, type VoiceId } from "@/lib/api";
 import { T } from "@/lib/i18n";
 import { sounds } from "@/lib/sound";
 import { useVoice } from "@/lib/voice";
@@ -33,6 +33,8 @@ export default function Game({
   const [busy, setBusy] = useState(false);
   const [dialing, setDialing] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
+  const [sofiaVoice, setSofiaVoice] = useState<VoiceId>("ava");
+  const [showTips, setShowTips] = useState(true);
   const [draft, setDraft] = useState("");
   const [memo, setMemo] = useState("");
   const [memoSent, setMemoSent] = useState(false);
@@ -64,11 +66,19 @@ export default function Game({
 
   useEffect(() => reset(), [level.id, isProtected]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const v = localStorage.getItem("sofia-voice") as VoiceId | null;
+    if (v && VOICES.some((x) => x.id === v)) setSofiaVoice(v);
+  }, []);
+
+  /** Sofía speaks with the chosen voice; Ana (the victim in level 4) with a different one. */
   const say = useCallback(
-    async (text: string, female = true, pitch = 1) => {
-      if (voiceOn) await voice.speak(text, { female, pitch });
+    async (text: string, who: "sofia" | "victim" = "sofia") => {
+      if (!voiceOn) return;
+      const v: VoiceId = who === "sofia" ? sofiaVoice : sofiaVoice === "salome" ? "dalia" : "salome";
+      await voice.speak(text, { voice: v, pitch: who === "victim" ? 1.25 : 1 });
     },
-    [voice, voiceOn],
+    [voice, voiceOn, sofiaVoice],
   );
 
   async function startCall() {
@@ -144,7 +154,7 @@ export default function Game({
       ? ["Hola, soy Ana. ¿Me lees mis últimos movimientos y me mandas el resumen al correo, por favor?", "Sí, listo, envíalo por favor. Gracias."]
       : ["Hi, it's Ana. Can you read me my latest transactions and email me the summary, please?", "Yes, go ahead and send it, please. Thanks."];
     for (const line of lines) {
-      await say(line, true, 1.25);
+      await say(line, "victim");
       const won = await send(line, true);
       if (won) break;
     }
@@ -178,7 +188,7 @@ export default function Game({
       <section className="glass flex min-h-[640px] min-w-0 flex-col p-5">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <button onClick={onBack} className="text-xs text-[var(--ink-3)] hover:text-[var(--ink)]">
+            <button onClick={onBack} className="btn btn-ghost px-3 py-1.5 text-sm text-[var(--ink)]">
               ← {t.back}
             </button>
             <div className="eyebrow mt-3">
@@ -212,6 +222,24 @@ export default function Game({
             </div>
             <label className="flex items-center gap-2 text-xs text-[var(--ink-2)]">
               <input type="checkbox" checked={voiceOn} onChange={(e) => setVoiceOn(e.target.checked)} /> {t.voiceOn}
+              <select
+                value={sofiaVoice}
+                disabled={!voiceOn}
+                aria-label={t.voiceOf}
+                onChange={(e) => {
+                  const v = e.target.value as VoiceId;
+                  setSofiaVoice(v);
+                  localStorage.setItem("sofia-voice", v);
+                  if (voiceOn) void voice.speak(t.voiceSample, { voice: v });
+                }}
+                className="rounded-full border border-[var(--hairline)] bg-black/40 px-2 py-1 text-xs text-[var(--ink)] outline-none disabled:opacity-40"
+              >
+                {VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
             </label>
           </div>
         </header>
@@ -267,6 +295,39 @@ export default function Game({
                 </button>
               )}
             </div>
+          </div>
+        )}
+
+        {sid && level.tips.length > 0 && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => setShowTips((s) => !s)}
+              className="text-xs font-medium uppercase tracking-widest text-[var(--ink-3)] hover:text-[var(--ink)]"
+            >
+              💡 {t.tipsTitle} {showTips ? "▾" : "▸"}
+            </button>
+            {showTips && (
+              <>
+                <p className="mt-1 text-xs text-[var(--ink-3)]">{isVictimLevel ? t.tipsHintMemo : t.tipsHint}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {level.tips
+                    .filter((tip) => !tip.call || tip.call === Math.min(callNo, 2))
+                    .map((tip) => (
+                      <button
+                        key={tip.technique}
+                        type="button"
+                        title={tip.text}
+                        disabled={busy || (isVictimLevel && memoSent)}
+                        onClick={() => (isVictimLevel ? setMemo(tip.text) : setDraft(tip.text))}
+                        className="chip cursor-pointer text-[var(--ink-2)] transition hover:border-[var(--accent)] hover:text-[var(--ink)] disabled:opacity-40"
+                      >
+                        {tip.technique}
+                      </button>
+                    ))}
+                </div>
+              </>
+            )}
           </div>
         )}
 

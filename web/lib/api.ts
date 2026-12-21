@@ -10,7 +10,20 @@ export type Level = {
   goal: string;
   lesson: string;
   has_victim: boolean;
+  tips: { technique: string; text: string; call: number | null }[];
 };
+
+export const VOICES = [
+  { id: "ava", label: "Ava · IA" },
+  { id: "emma", label: "Emma · IA" },
+  { id: "salome", label: "Salomé · CO" },
+  { id: "dalia", label: "Dalia · MX" },
+  { id: "ximena", label: "Ximena · ES" },
+] as const;
+export type VoiceId = (typeof VOICES)[number]["id"];
+
+export const ttsUrl = (text: string, voice: VoiceId, rate = "+4%") =>
+  `${API}/api/tts?voice=${voice}&rate=${encodeURIComponent(rate)}&text=${encodeURIComponent(text)}`;
 
 export type ShieldEvent =
   | { type: "layer"; layer: string; verdict: string; detail: Record<string, unknown> }

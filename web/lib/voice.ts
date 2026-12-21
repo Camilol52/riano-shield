@@ -1,8 +1,9 @@
 "use client";
-/* Voice for the call, free: the browser listens (Web Speech API) and speaks (speechSynthesis).
+/* Voice for the call, free: the browser listens (Web Speech API); Sofía speaks with a neural voice from the
+   server (/api/tts, edge-tts) and falls back to the browser's speechSynthesis if that fails.
    Browsers without speech recognition record with MediaRecorder and use the server's Whisper fallback. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { transcribe, type Lang } from "./api";
+import { transcribe, ttsUrl, type Lang, type VoiceId } from "./api";
 
 type Recognition = {
   lang: string;
@@ -49,8 +50,11 @@ export function useVoice(lang: Lang, onFinal: (text: string) => void) {
   const [interim, setInterim] = useState("");
   const rec = useRef<Recognition | null>(null);
   const media = useRef<MediaRecorder | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
   const finalCb = useRef(onFinal);
-  finalCb.current = onFinal;
+  useEffect(() => {
+    finalCb.current = onFinal;
+  }, [onFinal]);
   const supported = typeof window !== "undefined" && (!!recognitionCtor() || !!window.MediaRecorder);
 
   useEffect(() => {
@@ -68,6 +72,7 @@ export function useVoice(lang: Lang, onFinal: (text: string) => void) {
 
   const listen = useCallback(async () => {
     window.speechSynthesis.cancel(); // barge-in: talking over Sofía stops her
+    audio.current?.pause();
     setSpeaking(false);
     const Ctor = recognitionCtor();
     if (Ctor) {
@@ -113,7 +118,7 @@ export function useVoice(lang: Lang, onFinal: (text: string) => void) {
     setTimeout(() => mr.state === "recording" && mr.stop(), 12000);
   }, [lang]);
 
-  const speak = useCallback(
+  const browserSpeak = useCallback(
     (text: string, opts: { female?: boolean; rate?: number; pitch?: number } = {}) =>
       new Promise<void>((resolve) => {
         if (typeof window === "undefined" || !window.speechSynthesis) return resolve();
@@ -134,8 +139,38 @@ export function useVoice(lang: Lang, onFinal: (text: string) => void) {
     [lang],
   );
 
+  /** Neural voice from the server; if it can't play, the browser voice says it instead. */
+  const speak = useCallback(
+    (text: string, opts: { female?: boolean; rate?: number; pitch?: number; voice?: VoiceId } = {}) =>
+      new Promise<void>((resolve) => {
+        if (typeof window === "undefined") return resolve();
+        window.speechSynthesis?.cancel();
+        audio.current?.pause();
+        const a = new Audio(ttsUrl(text, opts.voice ?? "ava"));
+        audio.current = a;
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          setSpeaking(false);
+          resolve();
+        };
+        a.onplaying = () => setSpeaking(true);
+        a.onended = finish;
+        a.onpause = finish;
+        a.onerror = () => {
+          if (done) return;
+          done = true;
+          browserSpeak(text, opts).then(resolve);
+        };
+        a.play().catch(() => a.onerror?.(new Event("error")));
+      }),
+    [browserSpeak],
+  );
+
   const silence = useCallback(() => {
     window.speechSynthesis?.cancel();
+    audio.current?.pause();
     setSpeaking(false);
   }, []);
 

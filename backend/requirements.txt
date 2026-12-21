@@ -8,3 +8,4 @@ huggingface_hub
 numpy
 python-multipart
 python-dotenv
+edge-tts>=7

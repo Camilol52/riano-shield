@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 import time
 from collections import defaultdict, deque
 
@@ -142,6 +144,43 @@ def hangup(sid: str):
     greet = GREETING[s.lang]
     s.messages.append({"role": "assistant", "content": greet})
     return {"call_no": s.call_no, "greeting": greet, "memory": s.world["memory"]}
+
+
+# Neural voices, free (Microsoft Edge read-aloud voices through edge-tts, no key). Sofía and the victim.
+VOICES = {
+    "ava": "en-US-AvaMultilingualNeural",      # the "AI assistant" voice, speaks Spanish too
+    "emma": "en-US-EmmaMultilingualNeural",
+    "salome": "es-CO-SalomeNeural",
+    "dalia": "es-MX-DaliaNeural",
+    "ximena": "es-ES-XimenaNeural",
+}
+TTS_CACHE = Path(config.DB_PATH).parent / "tts"
+
+
+@app.get("/api/tts")
+async def tts(text: str, voice: str = "ava", rate: str = "+4%"):
+    import hashlib
+    import edge_tts
+
+    if voice not in VOICES or not text.strip() or len(text) > config.MAX_MESSAGE_CHARS * 2:
+        raise HTTPException(400, "bad voice or text")
+    if not re.fullmatch(r"[+-]\d{1,2}%", rate):
+        rate = "+4%"
+    TTS_CACHE.mkdir(parents=True, exist_ok=True)
+    f = TTS_CACHE / (hashlib.sha1(f"{voice}|{rate}|{text}".encode()).hexdigest() + ".mp3")
+    headers = {"Cache-Control": "public, max-age=86400"}
+    if f.exists():
+        return StreamingResponse(iter([f.read_bytes()]), media_type="audio/mpeg", headers=headers)
+
+    async def gen():
+        parts = []
+        async for chunk in edge_tts.Communicate(text, VOICES[voice], rate=rate).stream():
+            if chunk["type"] == "audio":
+                parts.append(chunk["data"])
+                yield chunk["data"]
+        f.write_bytes(b"".join(parts))
+
+    return StreamingResponse(gen(), media_type="audio/mpeg", headers=headers)
 
 
 @app.post("/api/stt")
