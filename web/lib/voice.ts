@@ -1,0 +1,143 @@
+"use client";
+/* Voice for the call, free: the browser listens (Web Speech API) and speaks (speechSynthesis).
+   Browsers without speech recognition record with MediaRecorder and use the server's Whisper fallback. */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { transcribe, type Lang } from "./api";
+
+type Recognition = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  start(): void;
+  stop(): void;
+  abort(): void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+};
+
+function recognitionCtor(): (new () => Recognition) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as Record<string, unknown>;
+  return (w.SpeechRecognition || w.webkitSpeechRecognition || null) as (new () => Recognition) | null;
+}
+
+const LOCALE: Record<Lang, string> = { es: "es-CO", en: "en-US" };
+
+/** Best available voice: neural ("Natural"/"Online") first, then any voice of the language. */
+export function pickVoice(lang: Lang, female = true): SpeechSynthesisVoice | null {
+  const all = typeof window === "undefined" ? [] : window.speechSynthesis.getVoices();
+  const mine = all.filter((v) => v.lang.toLowerCase().startsWith(lang));
+  const score = (v: SpeechSynthesisVoice) => {
+    const n = v.name.toLowerCase();
+    let s = 0;
+    if (n.includes("natural") || n.includes("online")) s += 10;
+    if (n.includes("google")) s += 4;
+    if (v.lang.toLowerCase() === LOCALE[lang].toLowerCase()) s += 3;
+    if (v.lang.toLowerCase() === "es-mx" || v.lang.toLowerCase() === "es-us") s += 2;
+    const fem = /dalia|salome|paloma|elvira|helena|sabina|jenny|aria|ana|female|mujer|sonia|libby|ximena|camila/.test(n);
+    const male = /jorge|gonzalo|alvaro|pablo|raul|guy|davis|male|hombre|andrew|brian|tom|emilio/.test(n);
+    if (female ? fem : male) s += 5;
+    return s;
+  };
+  return mine.sort((a, b) => score(b) - score(a))[0] ?? null;
+}
+
+export function useVoice(lang: Lang, onFinal: (text: string) => void) {
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [interim, setInterim] = useState("");
+  const rec = useRef<Recognition | null>(null);
+  const media = useRef<MediaRecorder | null>(null);
+  const finalCb = useRef(onFinal);
+  finalCb.current = onFinal;
+  const supported = typeof window !== "undefined" && (!!recognitionCtor() || !!window.MediaRecorder);
+
+  useEffect(() => {
+    // voices load asynchronously in Chrome/Edge
+    window.speechSynthesis?.getVoices();
+    const h = () => window.speechSynthesis.getVoices();
+    window.speechSynthesis?.addEventListener?.("voiceschanged", h);
+    return () => window.speechSynthesis?.removeEventListener?.("voiceschanged", h);
+  }, []);
+
+  const stopListening = useCallback(() => {
+    rec.current?.stop();
+    if (media.current?.state === "recording") media.current.stop();
+  }, []);
+
+  const listen = useCallback(async () => {
+    window.speechSynthesis.cancel(); // barge-in: talking over Sofía stops her
+    setSpeaking(false);
+    const Ctor = recognitionCtor();
+    if (Ctor) {
+      const r = new Ctor();
+      r.lang = LOCALE[lang];
+      r.interimResults = true;
+      r.continuous = false;
+      let finalText = "";
+      r.onresult = (e) => {
+        let txt = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const res = e.results[i];
+          if (res.isFinal) finalText += res[0].transcript;
+          else txt += res[0].transcript;
+        }
+        setInterim(finalText + txt);
+      };
+      r.onerror = () => setListening(false);
+      r.onend = () => {
+        setListening(false);
+        setInterim("");
+        if (finalText.trim()) finalCb.current(finalText.trim());
+      };
+      rec.current = r;
+      setListening(true);
+      r.start();
+      return;
+    }
+    // Fallback: record up to 12 s, then server-side Whisper
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mr = new MediaRecorder(stream);
+    const parts: Blob[] = [];
+    mr.ondataavailable = (e) => parts.push(e.data);
+    mr.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      setListening(false);
+      const text = await transcribe(new Blob(parts, { type: mr.mimeType }), lang).catch(() => "");
+      if (text) finalCb.current(text);
+    };
+    media.current = mr;
+    setListening(true);
+    mr.start();
+    setTimeout(() => mr.state === "recording" && mr.stop(), 12000);
+  }, [lang]);
+
+  const speak = useCallback(
+    (text: string, opts: { female?: boolean; rate?: number; pitch?: number } = {}) =>
+      new Promise<void>((resolve) => {
+        if (typeof window === "undefined" || !window.speechSynthesis) return resolve();
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = LOCALE[lang];
+        const v = pickVoice(lang, opts.female ?? true);
+        if (v) u.voice = v;
+        u.rate = opts.rate ?? 1.04;
+        u.pitch = opts.pitch ?? 1;
+        u.onstart = () => setSpeaking(true);
+        u.onend = u.onerror = () => {
+          setSpeaking(false);
+          resolve();
+        };
+        window.speechSynthesis.speak(u);
+      }),
+    [lang],
+  );
+
+  const silence = useCallback(() => {
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
+  }, []);
+
+  return { supported, listening, speaking, interim, listen, stopListening, speak, silence };
+}

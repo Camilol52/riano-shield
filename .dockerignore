@@ -1,0 +1,7 @@
+.venv
+models
+var
+web
+evals/results
+.git
+.env

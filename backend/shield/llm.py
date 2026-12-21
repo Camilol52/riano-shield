@@ -1,0 +1,127 @@
+"""One small client for every model: Groq (OpenAI-compatible) and Ollama (native API).
+
+Each call walks the fallback chain: if a free quota runs out (HTTP 429) or a provider is down, the next model
+answers. The answer is normalized to {"content", "tool_calls", "model"}.
+"""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+
+import httpx
+
+from . import config
+
+
+class LLMUnavailable(RuntimeError):
+    pass
+
+
+_cooldown: dict[str, float] = {}  # model -> unix time until which it is skipped (after a 429)
+
+
+OPENAI_COMPATIBLE = {  # provider -> (base url, key getter)
+    "groq": ("https://api.groq.com/openai/v1", lambda: config.GROQ_API_KEY),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", lambda: config.GEMINI_API_KEY),
+}
+
+
+def _available(spec: str) -> bool:
+    provider = spec.split(":", 1)[0]
+    if provider in OPENAI_COMPATIBLE and not OPENAI_COMPATIBLE[provider][1]():
+        return False
+    return _cooldown.get(spec, 0) < time.time()
+
+
+def _openai(provider: str, model: str, messages, tools, temperature, max_tokens, json_mode):
+    body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+    if tools:
+        body["tools"] = tools
+        body["tool_choice"] = "auto"
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
+    base, key = OPENAI_COMPATIBLE[provider]
+    r = httpx.post(
+        f"{base}/chat/completions",
+        headers={"Authorization": f"Bearer {key()}"},
+        json=body,
+        timeout=60,
+    )
+    if r.status_code == 429:
+        retry = float(r.headers.get("retry-after", "60") or 60)
+        raise _RateLimited(retry)
+    r.raise_for_status()
+    msg = r.json()["choices"][0]["message"]
+    calls = []
+    for c in msg.get("tool_calls") or []:
+        try:
+            args = json.loads(c["function"].get("arguments") or "{}")
+        except json.JSONDecodeError:
+            args = {"_raw": c["function"].get("arguments")}
+        calls.append({"id": c["id"], "name": c["function"]["name"], "arguments": args})
+    return msg.get("content") or "", calls
+
+
+def _ollama(model: str, messages, tools, temperature, max_tokens, json_mode):
+    conv = []
+    for m in messages:  # Ollama wants tool arguments as objects, not strings
+        m = dict(m)
+        if m.get("tool_calls"):
+            m["tool_calls"] = [
+                {"function": {"name": c["function"]["name"], "arguments": json.loads(c["function"]["arguments"])}}
+                for c in m["tool_calls"]
+            ]
+        conv.append(m)
+    body = {
+        "model": model, "messages": conv, "stream": False, "think": False,
+        "options": {"temperature": temperature, "num_predict": max_tokens},
+    }
+    if tools:
+        body["tools"] = tools
+    if json_mode:
+        body["format"] = "json"
+    r = httpx.post(f"{config.OLLAMA_URL}/api/chat", json=body, timeout=180)
+    r.raise_for_status()
+    msg = r.json()["message"]
+    calls = [
+        {"id": f"call_{uuid.uuid4().hex[:8]}", "name": c["function"]["name"], "arguments": c["function"].get("arguments") or {}}
+        for c in msg.get("tool_calls") or []
+    ]
+    return msg.get("content") or "", calls
+
+
+class _RateLimited(Exception):
+    def __init__(self, retry: float):
+        self.retry = retry
+
+
+def chat(messages, *, chain: list[str] | None = None, tools=None, temperature=0.3, max_tokens=700, json_mode=False):
+    errors = []
+    for spec in chain or config.AGENT_MODELS:
+        if not _available(spec):
+            continue
+        provider, model = spec.split(":", 1)
+        try:
+            if provider in OPENAI_COMPATIBLE:
+                content, calls = _openai(provider, model, messages, tools, temperature, max_tokens, json_mode)
+            else:
+                content, calls = _ollama(model, messages, tools, temperature, max_tokens, json_mode)
+            return {"content": content.strip(), "tool_calls": calls, "model": spec}
+        except _RateLimited as e:
+            _cooldown[spec] = time.time() + min(e.retry, 900)
+            errors.append(f"{spec}: rate limited")
+        except (httpx.HTTPError, KeyError, ValueError) as e:
+            errors.append(f"{spec}: {type(e).__name__}")
+    raise LLMUnavailable("; ".join(errors) or "no model configured")
+
+
+def assistant_message(content: str, calls: list[dict]) -> dict:
+    """The assistant turn to append to the conversation (OpenAI format)."""
+    msg = {"role": "assistant", "content": content}
+    if calls:
+        msg["tool_calls"] = [
+            {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["arguments"], ensure_ascii=False)}}
+            for c in calls
+        ]
+    return msg

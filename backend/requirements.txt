@@ -1,0 +1,10 @@
+fastapi==0.168.3
+uvicorn[standard]
+httpx
+pydantic>=2
+onnxruntime
+tokenizers<1
+huggingface_hub
+numpy
+python-multipart
+python-dotenv

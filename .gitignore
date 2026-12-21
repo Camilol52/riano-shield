@@ -1,0 +1,11 @@
+.venv/
+models/
+var/
+.env
+__pycache__/
+.pytest_cache/
+web/node_modules/
+web/.next/
+web/tsconfig.tsbuildinfo
+evals/results/*.jsonl
+docs/aprende/

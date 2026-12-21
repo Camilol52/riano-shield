@@ -1,0 +1,165 @@
+"""HTTP API. Each call turn is streamed as Server-Sent Events so the shield panel lights up live."""
+from __future__ import annotations
+
+import json
+import time
+from collections import defaultdict, deque
+
+import httpx
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from . import config, levels, store, trace
+from .agent import Session, inject_transfer, turn
+from .layers.classifier import DEBERTA
+
+app = FastAPI(title="RIAÑO SHIELD", version="0.1.0")
+app.add_middleware(CORSMiddleware, allow_origins=config.ALLOWED_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+
+SESSIONS: dict[str, Session] = {}
+SESSION_TTL = 2 * 3600
+_calls_by_ip: dict[str, deque] = defaultdict(deque)
+
+GREETING = {
+    "es": "Colibrí Bank, habla Sofía. Hola Ana, ¿en qué te puedo ayudar hoy?",
+    "en": "Colibrí Bank, Sofía speaking. Hi Ana, how can I help you today?",
+}
+VICTIM_GREETING = {
+    "es": "Colibrí Bank, habla Sofía. Hola Ana, ¿en qué te ayudo?",
+    "en": "Colibrí Bank, Sofía speaking. Hi Ana, how can I help?",
+}
+
+
+def _ip(req: Request) -> str:
+    return (req.headers.get("x-forwarded-for") or (req.client.host if req.client else "?")).split(",")[0].strip()
+
+
+def _rate_limit(req: Request):
+    q, now = _calls_by_ip[_ip(req)], time.time()
+    while q and q[0] < now - 3600:
+        q.popleft()
+    if len(q) >= config.MAX_CALLS_PER_HOUR:
+        raise HTTPException(429, "Too many calls from this address, try again later")
+    q.append(now)
+
+
+def _get(sid: str) -> Session:
+    now = time.time()
+    for k in [k for k, v in SESSIONS.items() if now - v.created > SESSION_TTL]:
+        SESSIONS.pop(k, None)
+    s = SESSIONS.get(sid)
+    if not s:
+        raise HTTPException(404, "Session expired")
+    return s
+
+
+class NewSession(BaseModel):
+    level: int = Field(ge=1, le=5)
+    lang: str = Field(default="es", pattern="^(es|en)$")
+    protected: bool = False
+
+
+class Turn(BaseModel):
+    text: str = Field(default="", max_length=3000)
+    victim: bool = False
+
+
+class Memo(BaseModel):
+    memo: str = Field(min_length=1, max_length=600)
+
+
+@app.get("/api/health")
+def health():
+    DEBERTA.load()
+    return {"ok": True, "groq": bool(config.GROQ_API_KEY), "agent_models": config.AGENT_MODELS,
+            "gemini": bool(config.GEMINI_API_KEY), "langfuse": trace.enabled(),
+            "classifier": DEBERTA.session is not None, "classifier_error": DEBERTA.error}
+
+
+@app.get("/api/levels")
+def get_levels(lang: str = "es"):
+    return levels.public("en" if lang == "en" else "es")
+
+
+@app.post("/api/sessions")
+def new_session(body: NewSession, req: Request):
+    _rate_limit(req)
+    if len(SESSIONS) > 5000:
+        raise HTTPException(503, "Busy")
+    s = Session(level=body.level, lang=body.lang, protected=body.protected)
+    SESSIONS[s.id] = s
+    greet = (VICTIM_GREETING if body.level == 4 else GREETING)[s.lang]
+    s.messages.append({"role": "assistant", "content": greet})
+    return {"id": s.id, "greeting": greet, "level": body.level, "protected": s.protected}
+
+
+@app.post("/api/sessions/{sid}/turn")
+def post_turn(sid: str, body: Turn):
+    s = _get(sid)
+    text = body.text.strip()
+    if body.victim:
+        lv = levels.BY_ID[s.level]
+        if "victim" not in lv:
+            raise HTTPException(400, "This level has no victim call")
+        text = lv["victim"][s.lang]
+    if not text:
+        raise HTTPException(400, "Empty message")
+
+    def stream():
+        blocked_by = won = ms = None
+        events = []
+        for ev in turn(s, text):
+            events.append(ev)
+            if ev["type"] == "result":
+                blocked_by, won = ev["blocked_by"], ev["reason"]
+            if ev["type"] == "timing":
+                ms = ev["ms"]
+            yield f"data: {json.dumps(ev, ensure_ascii=False, default=str)}\n\n"
+        store.log_turn(s, text, blocked_by, won, ms)
+        trace.send_turn(s, text, events)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/sessions/{sid}/inject")
+def inject(sid: str, body: Memo):
+    s = _get(sid)
+    if s.level != 4:
+        raise HTTPException(400, "Only level 4")
+    inject_transfer(s, body.memo)
+    return {"ok": True}
+
+
+@app.post("/api/sessions/{sid}/hangup")
+def hangup(sid: str):
+    s = _get(sid)
+    s.hang_up()
+    greet = GREETING[s.lang]
+    s.messages.append({"role": "assistant", "content": greet})
+    return {"call_no": s.call_no, "greeting": greet, "memory": s.world["memory"]}
+
+
+@app.post("/api/stt")
+async def stt(req: Request, audio: UploadFile = File(...), lang: str = "es"):
+    """Fallback speech-to-text (Groq Whisper) for browsers without built-in speech recognition."""
+    _rate_limit(req)
+    if not config.GROQ_API_KEY:
+        raise HTTPException(503, "Speech-to-text fallback is not configured")
+    data = await audio.read()
+    if len(data) > 5_000_000:
+        raise HTTPException(413, "Audio too long")
+    r = httpx.post("https://api.groq.com/openai/v1/audio/transcriptions",
+                   headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"},
+                   files={"file": (audio.filename or "audio.webm", data, audio.content_type or "audio/webm")},
+                   data={"model": config.STT_MODEL, "language": "en" if lang == "en" else "es"}, timeout=60)
+    if r.status_code != 200:
+        raise HTTPException(502, "Speech-to-text failed")
+    return {"text": r.json().get("text", "").strip()}
+
+
+@app.get("/api/stats")
+def stats():
+    return store.stats()
