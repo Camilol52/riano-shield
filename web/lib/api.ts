@@ -1,4 +1,6 @@
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8020";
+// Local: the API runs apart on :8020. Deployed (Vercel Services): same domain, mounted at /api.
+const LOCAL = typeof window === "undefined" || ["localhost", "127.0.0.1"].includes(window.location.hostname);
+export const API = process.env.NEXT_PUBLIC_API_URL ?? (LOCAL ? "http://localhost:8020" : "");
 
 export type Lang = "es" | "en";
 

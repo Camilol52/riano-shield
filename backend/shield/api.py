@@ -20,6 +20,15 @@ from .layers.classifier import DEBERTA
 app = FastAPI(title="RIAÑO SHIELD", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=config.ALLOWED_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
+
+@app.middleware("http")
+async def keep_api_prefix(request: Request, call_next):
+    # Vercel Services mounts this app under /api and may strip the prefix: put it back so routes match either way.
+    path = request.scope["path"]
+    if not path.startswith("/api"):
+        request.scope["path"] = "/api" + (path if path.startswith("/") else "/" + path)
+    return await call_next(request)
+
 SESSIONS: dict[str, Session] = {}
 SESSION_TTL = 2 * 3600
 _calls_by_ip: dict[str, deque] = defaultdict(deque)
