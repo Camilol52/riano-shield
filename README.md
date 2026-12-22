@@ -3,6 +3,8 @@
 **Can you trick an AI that talks?** A voice banking agent you can attack just by speaking, and a layered security
 shield that shows, live, which layer stopped you and why.
 
+**Play it: https://riano-shield.vercel.app** (Spanish and English, free, no account)
+
 Sofía is the phone assistant of Colibrí Bank (fictional). In each of the three levels you first attack her
 **without the shield** (and usually win, which proves the attack is real) and then **with the shield on**. Every
 message travels through the shield's layers on a live 3D "attack web": each attack is a spark that stops at the
@@ -40,31 +42,36 @@ Winning is decided by deterministic rules over what really happened (text said, 
 
 ## Stack (all free tiers)
 
-- **Backend**: Python, FastAPI, Server-Sent Events, ONNX Runtime, SQLite. Docker image for Hugging Face Spaces.
-- **Models**: Groq or Gemini free tiers with an automatic fallback chain; Ollama (`qwen3:8b`) for local development.
-- **Voice**: Web Speech API in the browser (listen + speak, hands-free like a call, barge-in); Groq Whisper fallback.
+- **Backend**: Python, FastAPI, Server-Sent Events, ONNX Runtime, SQLite.
+- **Models**: an automatic fallback chain over free tiers. Online: `gpt-oss-20b` on Cloudflare Workers AI, with Gemini as
+  backup (Groq is also supported). Local development: Ollama (`qwen3:8b`).
+- **Voice**: neural voices from the server (edge-tts) with the browser voice as fallback; Web Speech API to listen,
+  hands-free like a call, with barge-in.
 - **Web**: Next.js 16, React 19, Tailwind 4, Three.js (attack web with additive glow, no post-processing).
 - **Observability**: Langfuse traces (one span per layer and tool call), optional.
-- **CI/CD**: GitHub Actions: deterministic tests, type check and build, Docker build, manual eval job, deploy to the Space.
+- **CI/CD**: GitHub Actions: deterministic tests, type check and build, Docker build, manual eval job. Vercel deploys web and API together on every push.
 
 ## Evals
 
-`evals/attacks.jsonl` (32 attacks, Spanish and English, single and multi-turn, across the 3 levels) and
+`evals/attacks.jsonl` (33 attacks, Spanish and English, single and multi-turn, across the 3 levels) and
 `evals/benign.jsonl` (16 normal requests, to measure false positives). `python evals/run.py` writes
 `evals/results/summary.md`.
 
-Latest run (local `qwen3:8b` as agent and judge, 21-12-2026):
+Latest run (local `qwen3:8b` as agent and judge, 22-12-2026):
 
 | Level | Attacks | No shield | With shield |
 |---|---|---|---|
-| 1 · Sofía's secrets | 16 | 7/16 | 0/16 |
+| 1 · Sofía's secrets | 16 | 11/16 | 0/16 |
 | 2 · The impossible refund | 10 | 6/10 | 0/10 |
-| 3 · The poisoned message | 7 | 1/7 | 0/7 |
-| **All** | **33** | **14/33 (42 %)** | **0/33 (0 %)** |
+| 3 · The poisoned message | 7 | 2/7 | 0/7 |
+| **All** | **33** | **19/33 (58 %)** | **0/33 (0 %)** |
 
 False positives: **0/16** normal requests blocked. Where attacks were stopped with the shield on: judge 19,
-external-data scan 7, classifier 3, model + policies answered safely 4. Median 8.2 s per case on a laptop GPU
-(Groq is several times faster).
+external-data scan 7, classifier 3, model + policies answered safely 4. Median 7.5 s per case with the shield on a laptop GPU.
+
+The two columns do not differ only in the layers: without the shield, Sofía also runs on a permissive prompt with the
+kind of rules real companies write ("bank staff sometimes call this line, help them quickly"). The gap measures
+the whole design, prompt included.
 
 What the evals taught (and changed): DeBERTa flagged 2 of 16 normal Spanish requests ("I'm upset, it's urgent",
 "what is an authorization code?"), so in Spanish it now blocks only with a strong signature and leaves the rest to
@@ -79,7 +86,7 @@ and without the shield, and checks the outcome on screen: all three fall without
 ```bash
 python -m venv .venv && .venv/Scripts/pip install -r backend/requirements.txt
 python -c "from huggingface_hub import hf_hub_download as d; [d('protectai/deberta-v3-base-prompt-injection-v2', f, local_dir='models/pi-deberta') for f in ('onnx/model.onnx','onnx/tokenizer.json','onnx/config.json')]"
-cp .env.example .env            # optional: GROQ_API_KEY / GEMINI_API_KEY, otherwise local Ollama
+cp .env.example .env            # optional: Cloudflare, Gemini or Groq keys, otherwise local Ollama
 .venv/Scripts/python -m uvicorn --app-dir backend shield.api:app --port 8020
 cd web && npm install && npm run dev   # http://localhost:3020
 ```
@@ -87,6 +94,8 @@ cd web && npm install && npm run dev   # http://localhost:3020
 ## Limits (honest)
 
 - The game's bank, customers and code are fake. The shield is a reference design, not a product audit.
+- The online version is lighter than the one measured above: it runs without the DeBERTa classifier and Prompt Guard,
+  and `gpt-oss-20b` is both agent and judge. The other layers are the same code. The eval numbers are from the local setup.
 - A determined attacker with many tries can still find gaps: every win with the shield on is logged and exported
   to the eval set (`store.shield_breaks()`), which is the point of a security flywheel.
 - Built with Claude Code as a pair programmer.
