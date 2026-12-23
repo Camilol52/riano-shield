@@ -362,6 +362,11 @@ export default function Game({
             </div>
           ) : (
             <div className="flex flex-col gap-2">
+              {voice.micError && (
+                <p role="alert" className="rounded-2xl border border-[var(--hairline)] px-4 py-2 text-sm">
+                  {t.micErrors[voice.micError]}
+                </p>
+              )}
               <form
                 className="flex items-center gap-2"
                 onSubmit={(e) => {
@@ -372,7 +377,7 @@ export default function Game({
                 {voice.supported && (
                   <button
                     type="button"
-                    aria-label="mic"
+                    aria-label={t.mic}
                     onClick={() => {
                       handsFree.current = true;
                       if (voice.listening) voice.stopListening();

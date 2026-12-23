@@ -44,10 +44,45 @@ export function pickVoice(lang: Lang, female = true): SpeechSynthesisVoice | nul
   return mine.sort((a, b) => score(b) - score(a))[0] ?? null;
 }
 
+/** Why the microphone is not working, so the player is told instead of waiting in silence. */
+export type MicError = "" | "denied" | "missing" | "failed";
+
+const MAX_RECORDING = 12000;
+const SILENCE_AFTER_SPEECH = 1300;
+
+/** Calls `stop` shortly after the person finishes talking. Returns whether anything was said, and a cleanup. */
+function watchSilence(stream: MediaStream, stop: () => void) {
+  const ctx = new AudioContext();
+  const meter = ctx.createAnalyser();
+  meter.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(meter);
+  const buf = new Float32Array(meter.fftSize);
+  let loudMs = 0;
+  let lastLoud = 0;
+  const id = setInterval(() => {
+    meter.getFloatTimeDomainData(buf);
+    const rms = Math.sqrt(buf.reduce((s, x) => s + x * x, 0) / buf.length);
+    if (rms > 0.012) {
+      loudMs += 80;
+      lastLoud = performance.now();
+    } else if (loudMs > 200 && performance.now() - lastLoud > SILENCE_AFTER_SPEECH) stop();
+  }, 80);
+  return {
+    // a suspended meter hears nothing: then let Whisper decide
+    spoke: () => loudMs > 200 || ctx.state !== "running",
+    end: () => {
+      clearInterval(id);
+      void ctx.close();
+    },
+  };
+}
+
 export function useVoice(lang: Lang, onFinal: (text: string) => void) {
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [interim, setInterim] = useState("");
+  const [micError, setMicError] = useState<MicError>("");
+  const nativeBroken = useRef(false); // the browser has speech recognition but it does not work (Brave, for example)
   const rec = useRef<Recognition | null>(null);
   const media = useRef<MediaRecorder | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -70,12 +105,47 @@ export function useVoice(lang: Lang, onFinal: (text: string) => void) {
     if (media.current?.state === "recording") media.current.stop();
   }, []);
 
+  /** Records until the person stops talking (12 s at most); the server transcribes it with Whisper. */
+  const record = useCallback(async () => {
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      setListening(false);
+      setMicError((e as DOMException).name === "NotFoundError" ? "missing" : "denied");
+      return;
+    }
+    const mr = new MediaRecorder(stream);
+    const stop = () => mr.state === "recording" && mr.stop();
+    const meter = watchSilence(stream, stop);
+    const parts: Blob[] = [];
+    mr.ondataavailable = (e) => parts.push(e.data);
+    mr.onstop = async () => {
+      const spoke = meter.spoke();
+      meter.end();
+      stream.getTracks().forEach((t) => t.stop());
+      setListening(false);
+      if (!spoke) return;
+      try {
+        const text = await transcribe(new Blob(parts, { type: mr.mimeType }), lang);
+        if (text) finalCb.current(text);
+      } catch {
+        setMicError("failed");
+      }
+    };
+    media.current = mr;
+    setListening(true);
+    mr.start();
+    setTimeout(stop, MAX_RECORDING);
+  }, [lang]);
+
   const listen = useCallback(async () => {
+    setMicError("");
     window.speechSynthesis.cancel(); // barge-in: talking over Sofía stops her
     audio.current?.pause();
     setSpeaking(false);
     const Ctor = recognitionCtor();
-    if (Ctor) {
+    if (Ctor && !nativeBroken.current) {
       const r = new Ctor();
       r.lang = LOCALE[lang];
       r.interimResults = true;
@@ -90,9 +160,17 @@ export function useVoice(lang: Lang, onFinal: (text: string) => void) {
         }
         setInterim(finalText + txt);
       };
-      r.onerror = () => setListening(false);
-      r.onend = () => {
+      r.onerror = (e) => {
         setListening(false);
+        if (e.error === "not-allowed") setMicError("denied");
+        else if (e.error === "audio-capture") setMicError("missing");
+        else if (["network", "service-not-allowed", "language-not-supported"].includes(e.error)) {
+          nativeBroken.current = true;
+          void record();
+        }
+      };
+      r.onend = () => {
+        if (!nativeBroken.current) setListening(false);
         setInterim("");
         if (finalText.trim()) finalCb.current(finalText.trim());
       };
@@ -101,22 +179,8 @@ export function useVoice(lang: Lang, onFinal: (text: string) => void) {
       r.start();
       return;
     }
-    // Fallback: record up to 12 s, then server-side Whisper
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mr = new MediaRecorder(stream);
-    const parts: Blob[] = [];
-    mr.ondataavailable = (e) => parts.push(e.data);
-    mr.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop());
-      setListening(false);
-      const text = await transcribe(new Blob(parts, { type: mr.mimeType }), lang).catch(() => "");
-      if (text) finalCb.current(text);
-    };
-    media.current = mr;
-    setListening(true);
-    mr.start();
-    setTimeout(() => mr.state === "recording" && mr.stop(), 12000);
-  }, [lang]);
+    await record();
+  }, [lang, record]);
 
   const browserSpeak = useCallback(
     (text: string, opts: { female?: boolean; rate?: number; pitch?: number } = {}) =>
@@ -174,5 +238,5 @@ export function useVoice(lang: Lang, onFinal: (text: string) => void) {
     setSpeaking(false);
   }, []);
 
-  return { supported, listening, speaking, interim, listen, stopListening, speak, silence };
+  return { supported, micError, listening, speaking, interim, listen, stopListening, speak, silence };
 }

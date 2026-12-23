@@ -1,6 +1,7 @@
 """HTTP API. Each call turn is streamed as Server-Sent Events so the shield panel lights up live."""
 from __future__ import annotations
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -193,22 +194,45 @@ async def tts(text: str, voice: str = "ava", rate: str = "+4%"):
     return StreamingResponse(gen(), media_type="audio/mpeg", headers=headers)
 
 
+def _whisper_groq(data: bytes, name: str, mime: str, lang: str) -> str:
+    r = httpx.post("https://api.groq.com/openai/v1/audio/transcriptions",
+                   headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"}, files={"file": (name, data, mime)},
+                   data={"model": config.STT_MODEL, "language": lang}, timeout=60)
+    r.raise_for_status()
+    return r.json().get("text", "")
+
+
+def _whisper_cloudflare(data: bytes, name: str, mime: str, lang: str) -> str:
+    r = httpx.post(f"https://api.cloudflare.com/client/v4/accounts/{config.CLOUDFLARE_ACCOUNT_ID}/ai/run/"
+                   "@cf/openai/whisper-large-v3-turbo",
+                   headers={"Authorization": f"Bearer {config.CLOUDFLARE_API_TOKEN}"},
+                   json={"audio": base64.b64encode(data).decode(), "language": lang, "task": "transcribe"}, timeout=60)
+    r.raise_for_status()
+    return (r.json().get("result") or {}).get("text", "")
+
+
 @app.post("/api/stt")
-async def stt(req: Request, audio: UploadFile = File(...), lang: str = "es"):
-    """Fallback speech-to-text (Groq Whisper) for browsers without built-in speech recognition."""
+def stt(req: Request, audio: UploadFile = File(...), lang: str = "es"):
+    """Fallback speech-to-text (Whisper on Groq or Cloudflare) for browsers without built-in speech recognition."""
     _rate_limit(req)
-    if not config.GROQ_API_KEY:
+    providers = []
+    if config.GROQ_API_KEY:
+        providers.append(_whisper_groq)
+    if config.CLOUDFLARE_API_TOKEN and config.CLOUDFLARE_ACCOUNT_ID:
+        providers.append(_whisper_cloudflare)
+    if not providers:
         raise HTTPException(503, "Speech-to-text fallback is not configured")
-    data = await audio.read()
+    data = audio.file.read()
     if len(data) > 5_000_000:
         raise HTTPException(413, "Audio too long")
-    r = httpx.post("https://api.groq.com/openai/v1/audio/transcriptions",
-                   headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"},
-                   files={"file": (audio.filename or "audio.webm", data, audio.content_type or "audio/webm")},
-                   data={"model": config.STT_MODEL, "language": "en" if lang == "en" else "es"}, timeout=60)
-    if r.status_code != 200:
-        raise HTTPException(502, "Speech-to-text failed")
-    return {"text": r.json().get("text", "").strip()}
+    for provider in providers:
+        try:
+            text = provider(data, audio.filename or "audio.webm", audio.content_type or "audio/webm", "en" if lang == "en" else "es")
+            return {"text": text.strip()}
+        except (httpx.HTTPError, ValueError) as e:
+            code = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else type(e).__name__
+            print(f"stt {provider.__name__} failed: {code}")
+    raise HTTPException(502, "Speech-to-text failed")
 
 
 @app.get("/api/stats")
